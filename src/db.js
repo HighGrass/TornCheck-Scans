@@ -22,6 +22,7 @@ async function init() {
   main.snapshots = m.collection('market_snapshots');
   main.subscriptions = m.collection('subscriptions');
   main.profiles = m.collection('balance_profiles');   // _id = discordId, tornId
+  main.machines = m.collection('scan_machines');      // _id = discordId, slots: [{ expiresAt }]  (purchased Scan Machines)
 }
 const close = () => Promise.all(clients.map((c) => c.close().catch(() => {})));
 

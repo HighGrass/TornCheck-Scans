@@ -6,7 +6,7 @@ const sessions = require('./sessions');
 const L = require('./limits');
 
 const ID = {
-  items: 'scan:items', cat: 'scan:cat', weights: 'scan:w', settings: 'scan:set', mute: 'scan:mute',
+  items: 'scan:items', cat: 'scan:cat', rmSearch: 'scan:rmsearch', rmSel: 'scan:rmsel', weights: 'scan:w', settings: 'scan:set', mute: 'scan:mute',
   key: 'scan:key', reset: 'scan:reset', stop: 'scan:stop', stopYes: 'scan:stopyes',
   catSel: 'scan:catsel', wSel: 'scan:wsel', wModal: 'scan:wmodal:', setModal: 'scan:setmodal',
   itemsModal: 'scan:itemsmodal', keyModal: 'scan:keymodal', openKey: 'scan:openkey',
@@ -18,21 +18,39 @@ const CRITERIA = {
 
 const btn = (id, label, style = ButtonStyle.Secondary) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
 const rows = (profile) => [
-  new ActionRowBuilder().addComponents(btn(ID.items, 'Items'), btn(ID.cat, 'Category'), btn(ID.weights, 'Score weights'), btn(ID.settings, 'Settings')),
+  new ActionRowBuilder().addComponents(btn(ID.items, '➕ Items'), btn(ID.cat, '➕ Category'), btn(ID.rmSearch, '🗑️ Remove search'), btn(ID.weights, 'Score weights'), btn(ID.settings, 'Settings')),
   new ActionRowBuilder().addComponents(
     btn(ID.mute, profile && profile.mute ? '🔔 Unmute pings' : '🔕 Mute pings'), btn(ID.key, 'API key'),
     btn(ID.reset, 'Reset score'), btn(ID.stop, 'Stop & close', ButtonStyle.Danger)),
 ];
 
-async function scopeText(profile, key) {
-  const s = profile.scope || {};
-  if (s.kind === 'items') {
-    const cat = await catalogue.load(key).catch(() => null);
-    return (s.ids || []).map((id) => (cat ? catalogue.nameOf(cat, id) : `#${id}`)).join(', ') || '—';
-  }
-  if (s.kind === 'category') return `Category **${s.type}** (top ${L.MAX_ITEMS} by value)`;
-  return '_nothing chosen yet — press **Items** or **Category**_';
+const NUM = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣'];
+
+/** Short name of a search: its items or its category. */
+function searchLabel(search, cat) {
+  const sc = search.scope || {};
+  if (sc.kind === 'category') return `Category **${sc.type}**`;
+  const names = (sc.ids || []).map((id) => (cat ? catalogue.nameOf(cat, id) : `#${id}`));
+  const text = names.join(', ');
+  return text.length > 70 ? `${text.slice(0, 67)}…` : text || '—';
 }
+
+async function searchesText(s, profile, key) {
+  if (!profile.searches.length) return '_none yet — press **➕ Items** or **➕ Category**_';
+  const cat = await catalogue.load(key).catch(() => null);
+  return profile.searches.map((x, n) => {
+    const a = (s.alloc || []).find((y) => y.id === x.id);
+    const share = a ? ` — **${a.scanned}** item${a.scanned === 1 ? '' : 's'}${a.scanned < a.wanted ? ` of ${a.wanted} ⚠️` : ''}` : '';
+    return `${NUM[n] || `${n + 1}.`} ${searchLabel(x, cat)}${share}`;
+  }).join('\n');
+}
+
+const machinesText = (s) => {
+  const m = s.machines;
+  if (!m) return '—';
+  const how = [m.included ? '💎 1 Prime' : null, m.purchased ? `🖥️ ${m.purchased} bought` : null].filter(Boolean).join(' + ');
+  return `**${m.total}** (${how || '—'}) · up to **${m.items} items** / **${m.rpm} requests/min**`;
+};
 
 async function panelEmbed(s, profile) {
   const key = profiles.keyOf(profile);
@@ -40,9 +58,10 @@ async function panelEmbed(s, profile) {
   const st = profile.settings;
   return new EmbedBuilder().setColor(s.paused ? 0xe74c3c : 0x2ecc71).setTitle('🔎 Your personal scan')
     .setDescription([
-      `**Scanning:** ${await scopeText(profile, key)}`,
+      `**Machines:** ${machinesText(s)}`,
+      `**Searches (${profile.searches.length}/${L.MAX_SEARCHES}):**\n${await searchesText(s, profile, key)}`,
       `**Status:** ${s.status}${s.lastCycleAt ? ` · last check <t:${Math.floor(s.lastCycleAt / 1000)}:R>` : ''}`,
-      `**Live deals:** ${Object.keys(s.deals).length}/${L.MAX_DEALS} · **Every:** ${L.INTERVAL_S}s · **Pings:** ${profile.mute ? 'muted' : 'on'}`,
+      `**Live deals:** ${Object.keys(s.deals).length}/${L.DEALS_PER_MACHINE * Math.max(1, (s.machines && s.machines.total) || 1)} · **Every:** ${L.INTERVAL_S}s · **Pings:** ${profile.mute ? 'muted' : 'on'}`,
       `**Min score:** ${st.minShowScore} · **Fee:** ${st.fee}% · **Torn account:** ${profile.tornName || '—'} [${profile.tornId}]`,
       `**Score weights:** ${w || '—'}`,
       '',
@@ -57,7 +76,7 @@ async function panelMessage(s, profile) { return { embeds: [await panelEmbed(s, 
 async function refresh(client, s, force = false) {
   const profile = await profiles.get(s.discordId);
   if (!profile) return;
-  const sig = [s.status, s.paused, Object.keys(s.deals).length, JSON.stringify([profile.scope, profile.buy, profile.settings, profile.mute]), Math.floor(sessions.idleEndsAt(s) / 60000)].join('|');
+  const sig = [s.status, s.paused, Object.keys(s.deals).length, JSON.stringify([profile.searches, profile.buy, profile.settings, profile.mute, s.machines && s.machines.total, s.alloc]), Math.floor(sessions.idleEndsAt(s) / 60000)].join('|');
   if (!force && sig === s.panelSig) return;
   s.panelSig = sig;
   const ch = await client.channels.fetch(s.channelId).catch(() => null);
@@ -73,8 +92,8 @@ const keyModal = () => new ModalBuilder().setCustomId(ID.keyModal).setTitle('You
   .addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('key').setLabel('API key (Limited access is enough)')
     .setStyle(TextInputStyle.Short).setRequired(true).setMinLength(16).setMaxLength(16)));
 
-const itemsModal = (profile) => new ModalBuilder().setCustomId(ID.itemsModal).setTitle(`Items to scan (max ${L.MAX_ITEMS})`)
-  .addComponents(input('items', 'Item names or IDs, separated by commas', '', { style: TextInputStyle.Paragraph, placeholder: 'Xanax, Dahlia, 206', max: 400 }));
+const itemsModal = (profile) => new ModalBuilder().setCustomId(ID.itemsModal).setTitle('New search: items')
+  .addComponents(input('items', 'Item names or IDs, separated by commas', '', { style: TextInputStyle.Paragraph, placeholder: 'Xanax, Dahlia, 206', max: 1000 }));
 
 const settingsModal = (p) => new ModalBuilder().setCustomId(ID.setModal).setTitle('Score settings').addComponents(
   input('minShowScore', 'Minimum score to show (0-100)', p.settings.minShowScore),
@@ -93,7 +112,11 @@ const weightModal = (k, p) => new ModalBuilder().setCustomId(ID.wModal + k).setT
 const categorySelect = (cat) => new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(ID.catSel)
   .setPlaceholder('Choose a category').addOptions(catalogue.categories(cat).map((c) => ({ label: c.type, value: c.type, description: `${c.count} items` }))));
 
+const removeSelect = (profile, cat) => new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(ID.rmSel)
+  .setPlaceholder('Pick the search to remove').addOptions(profile.searches.map((x, n) => ({
+    label: `${n + 1}. ${searchLabel(x, cat).replace(/\*\*/g, '')}`.slice(0, 100), value: x.id }))));
+
 const stopConfirm = () => new ActionRowBuilder().addComponents(btn(ID.stopYes, 'Yes, close it', ButtonStyle.Danger));
 const keyButton = () => new ActionRowBuilder().addComponents(btn(ID.openKey, '🔑 Enter API key', ButtonStyle.Primary));
 
-module.exports = { ID, CRITERIA, refresh, panelMessage, keyModal, itemsModal, settingsModal, weightsSelect, weightModal, categorySelect, stopConfirm, keyButton };
+module.exports = { ID, CRITERIA, refresh, panelMessage, keyModal, itemsModal, settingsModal, weightsSelect, weightModal, categorySelect, removeSelect, searchLabel, stopConfirm, keyButton };

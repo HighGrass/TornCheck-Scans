@@ -3,12 +3,13 @@ const { ChannelType, OverwriteType, PermissionFlagsBits: P } = require('discord.
 const sessions = require('./sessions');
 const profiles = require('./profiles');
 const plan = require('./plan');
+const machines = require('./machines');
 const ui = require('./ui');
 const L = require('./limits');
 const { own } = require('./db');
 
 const TOPIC = 'torn-scan:'; // marks channels created by this bot (only these are ever deleted)
-const LOCKED = '🔒 Personal scans are only for **Prime** members.';
+const LOCKED = '🖥️ You need a **Scan Machine** to scan. **Prime** includes one; you can also buy machines with `/machine buy` or in the shop (up to 5).';
 const CHECK_FAILED = '⚠️ I couldn\'t check your linked Torn account right now. Try again in a minute; if it keeps happening, tell a moderator.';
 const NOT_LINKED = '🔗 Link your Torn account first with `/link` in the main bot, then try again.';
 
@@ -37,9 +38,9 @@ async function open(client, i) {
   const existing = sessions.get(uid);
   if (existing) { sessions.touch(existing); return i.editReply(`Your scan channel is already open: <#${existing.channelId}>`); }
 
-  const prime = await plan.isPrime(uid, i.guild);
-  if (prime === null) return i.editReply('⚠️ I couldn\'t check your plan right now. Try again in a minute.');
-  if (!prime) return i.editReply(LOCKED);
+  const m = await machines.of(uid, i.guild);
+  if (m === null || (m.degraded && !m.total)) return i.editReply('⚠️ I couldn\'t check your Scan Machines right now. Try again in a minute.');
+  if (!m.total) return i.editReply(LOCKED);
   let tornId;
   try { tornId = await plan.linkedTornId(uid); }
   catch (e) { console.error('[open] could not read linked Torn ID:', e.message); return i.editReply(CHECK_FAILED); }
@@ -51,7 +52,7 @@ async function open(client, i) {
     return i.editReply({ content: 'To scan with your own Torn account I need your API key. It is encrypted and only used for your searches.', components: [ui.keyButton()] });
   }
   const channel = await createChannel(client, i.user, profile.tornName);
-  const s = await sessions.add({ discordId: uid, tornId, name: profile.tornName, channelId: channel.id, panelId: null });
+  const s = await sessions.add({ discordId: uid, tornId, name: profile.tornName, channelId: channel.id, panelId: null, machines: m });
   const panel = await channel.send(await ui.panelMessage(s, await profiles.get(uid)));
   s.panelId = panel.id;
   await i.editReply(`✅ Your scan channel is ready: <#${channel.id}>`);

@@ -12,7 +12,7 @@ const profiles = require('./profiles');
 const catalogue = require('./catalogue');
 const mainData = require('./mainData');
 const torn = require('./torn');
-const plan = require('./plan');
+const machines = require('./machines');
 const { own } = require('./db');
 const ui = require('./ui');
 const { moreRow } = require('./dealButtons');
@@ -70,13 +70,16 @@ async function removeDeal(channel, s, key) {
   delete s.deals[key];
 }
 
+/** Live deal messages allowed in the channel: 10 per machine. */
+const dealsCap = (s) => L.DEALS_PER_MACHINE * Math.max(1, (s.machines && s.machines.total) || 1);
+
 /** Room for a new deal: if full, drop the worst one, only if strictly worse than the new one. */
 async function makeRoom(channel, s, score) {
-  if (Object.keys(s.deals).length < L.MAX_DEALS) return true;
+  if (Object.keys(s.deals).length < dealsCap(s)) return true;
   const [worstKey, worst] = Object.entries(s.deals).sort((a, b) => (a[1].score ?? -1) - (b[1].score ?? -1))[0] || [];
   if (!worst || (worst.score ?? -1) >= score) return false;
   await removeDeal(channel, s, worstKey);
-  return Object.keys(s.deals).length < L.MAX_DEALS;
+  return Object.keys(s.deals).length < dealsCap(s);
 }
 
 async function syncItem(channel, s, id, r, mute) {
@@ -136,11 +139,11 @@ async function pause(client, s, reason, text) {
 // ---- one cycle for one session ----
 async function cycle(client, s) {
   const guild = client.guilds.cache.get(process.env.GUILD_ID);
-  if (Date.now() - s.lastPrimeAt >= L.PRIME_CHECK_MS) {
-    const ok = await plan.isPrime(s.discordId, guild);
-    if (ok === false) return close(client, s, 'Prime ended');
-    if (ok === null) return;                      // could not check: try again next time
-    s.lastPrimeAt = Date.now();
+  if (Date.now() - s.lastPrimeAt >= L.PRIME_CHECK_MS) {      // machines can expire or be bought while the scan runs
+    const m = await machines.of(s.discordId, guild);
+    if (m === null || (m.degraded && !m.total)) return;      // could not check: try again next time
+    if (!m.total) return close(client, s, 'no Scan Machines left');
+    s.machines = m; s.lastPrimeAt = Date.now();
   }
   const channel = await client.channels.fetch(s.channelId).catch((e) => (e.code === UNKNOWN_CHANNEL ? 'gone' : null));
   if (channel === 'gone') return sessions.drop(s);   // channel deleted by hand
@@ -156,8 +159,11 @@ async function cycle(client, s) {
     if (torn.isKeyDead(e)) { torn.forget(key); return pause(client, s, 'key', KEY_DEAD_TEXT); }
     console.warn('[scan] catalogue:', e.message); return;
   }
-  const ids = profiles.itemIds(profile, cat);
-  if (!ids.length) { s.status = 'Choose items or a category to start.'; return ui.refresh(client, s).catch(() => {}); }
+  const { ids, per } = profiles.allocate(profile, cat, s.machines.items);   // the machines' power is shared by all searches
+  s.alloc = per;
+  const want = new Set(ids.map(String));
+  for (const k of Object.keys(s.deals)) if (!want.has(k)) await removeDeal(channel, s, k);   // search removed or its share shrank
+  if (!ids.length) { s.status = 'Add a search (items or a category) to start.'; s.sig = ''; return ui.refresh(client, s).catch(() => {}); }
 
   const cfg = { buy: profile.buy, settings: profile.settings };
   const threshold = Number(cfg.settings.minShowScore) || 0;
@@ -198,7 +204,7 @@ async function cycle(client, s) {
   results.sort((a, b) => b.offers[0].score - a.offers[0].score);
   await writeResults(s, results).catch((e) => console.error('[scan] results:', e.message));
   s.cycles++; s.lastCycleAt = Date.now();
-  s.status = `Scanning ${ids.length} item${ids.length === 1 ? '' : 's'}.`;
+  s.status = `Scanning ${ids.length} item${ids.length === 1 ? '' : 's'} in ${per.length} search${per.length === 1 ? '' : 'es'}.`;
   await ui.refresh(client, s).catch(() => {});
 }
 
@@ -220,10 +226,11 @@ async function tick(client) {
       }
     }
     const due = sessions.all().filter((s) => !s.paused && s.nextAt <= now).sort((a, b) => a.nextAt - b.nextAt);
-    for (const s of due) {
+    // Each session uses its own Torn key (own rate limit), so they can run side by side.
+    await Promise.all(due.map(async (s) => {
       s.nextAt = Date.now() + L.INTERVAL_S * 1000;
       try { await cycle(client, s); } catch (e) { console.error(`[scan] cycle ${s.discordId}:`, e.message); }
-    }
+    }));
   } finally { busy = false; }
 }
 

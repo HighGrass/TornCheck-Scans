@@ -6,6 +6,7 @@ const live = new Map(); // discordId -> session
 
 /**
  * { discordId, tornId, name, channelId, panelId, lastUse, warned, nextAt, paused, deals, ... }
+ * machines: { total, included, purchased, items, rpm }   alloc: [{ id, wanted, scanned }] per search
  * deals: itemId -> { messageId, score, text, checkedAt, source, r }   (r = latest offer { it, o, score } for the buttons)
  */
 async function add(s) {

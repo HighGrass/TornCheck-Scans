@@ -75,11 +75,17 @@ async function onPanel(client, i, s) {
   if (id === ID.settings) return i.showModal(ui.settingsModal(profile));
   if (id === ID.key) return i.showModal(ui.keyModal());
   if (id === ID.weights) return i.reply({ flags: EPH, content: 'Which criterion do you want to change?', components: [ui.weightsSelect(profile)] });
+  if (id === ID.rmSearch) {
+    if (!profile.searches.length) return i.reply({ flags: EPH, content: 'You have no searches to remove.' });
+    await i.deferReply({ flags: EPH });
+    const cat = await catalogue.load(profiles.keyOf(profile)).catch(() => null);
+    return i.editReply({ content: 'Which search do you want to remove?', components: [ui.removeSelect(profile, cat)] });
+  }
   if (id === ID.cat) {
     await i.deferReply({ flags: EPH });
     const cat = await catalogue.load(profiles.keyOf(profile)).catch(() => null);
     if (!cat) return i.editReply('Could not load the item list from Torn. Try again in a minute.');
-    return i.editReply({ content: `Pick a category. I scan its ${L.MAX_ITEMS} most valuable items.`, components: [ui.categorySelect(cat)] });
+    return i.editReply({ content: 'Pick a category. I scan its most valuable items (as many as your machines allow, shared with your other searches).', components: [ui.categorySelect(cat)] });
   }
   if (id === ID.mute) { await profiles.patch(s.discordId, { mute: !profile.mute }); await i.deferUpdate(); return ui.refresh(client, s, true); }
   if (id === ID.reset) {
@@ -94,9 +100,16 @@ async function onOther(client, i, s) {
   const id = i.customId;
   if (id === ID.stopYes) { await i.update({ content: 'Closing…', components: [] }); return lifecycle.stopFor(client, s.discordId, 'stopped by user'); }
   if (id === ID.catSel) {
-    await profiles.patch(s.discordId, { scope: { kind: 'category', type: i.values[0] } });
-    s.nextAt = Date.now(); s.deals = await dropAll(client, s);
-    await i.update({ content: `✅ Scanning category **${i.values[0]}**.`, components: [] }); return ui.refresh(client, s, true);
+    const r = await profiles.addSearch(s.discordId, { kind: 'category', type: i.values[0] });
+    if (r.error) return i.update({ content: r.error === 'dup' ? 'You already have a search for that category.' : `⚠️ You can have at most ${L.MAX_SEARCHES} searches. Remove one first.`, components: [] });
+    s.nextAt = Date.now(); s.sig = '';
+    await i.update({ content: `✅ New search: category **${i.values[0]}**.`, components: [] }); return ui.refresh(client, s, true);
+  }
+  if (id === ID.rmSel) {
+    const ok = await profiles.removeSearch(s.discordId, i.values[0]);
+    s.nextAt = Date.now(); s.sig = '';
+    await i.update({ content: ok ? '🗑️ Search removed. Its deals disappear on the next check.' : 'That search no longer exists.', components: [] });
+    return ui.refresh(client, s, true);
   }
   if (id === ID.wSel) {
     const profile = await profiles.get(s.discordId);
@@ -108,13 +121,16 @@ async function onOther(client, i, s) {
     const cat = await catalogue.load(profiles.keyOf(profile)).catch(() => null);
     if (!cat) return i.editReply('Could not load the item list from Torn. Try again in a minute.');
     const { found, missing } = catalogue.resolve(cat, i.fields.getTextInputValue('items'));
-    const ids = found.slice(0, L.MAX_ITEMS);
+    const ids = found.slice(0, L.MAX_ITEMS_PER_SEARCH);
     if (!ids.length) return i.editReply(`I found no item. Not recognised: ${missing.join(', ')}`);
-    await profiles.patch(s.discordId, { scope: { kind: 'items', ids } });
-    s.nextAt = Date.now(); s.deals = await dropAll(client, s);
+    const r = await profiles.addSearch(s.discordId, { kind: 'items', ids });
+    if (r.error) return i.editReply(`⚠️ You can have at most ${L.MAX_SEARCHES} searches. Remove one first.`);
+    s.nextAt = Date.now(); s.sig = '';
     await ui.refresh(client, s, true);
-    return i.editReply(`✅ Scanning: ${ids.map((x) => catalogue.nameOf(cat, x)).join(', ')}` +
-      (found.length > L.MAX_ITEMS ? `\n⚠️ Only the first ${L.MAX_ITEMS} were kept.` : '') + (missing.length ? `\n❓ Not recognised: ${missing.join(', ')}` : ''));
+    const cap = s.machines ? s.machines.items : L.ITEMS_PER_MACHINE;
+    return i.editReply(`✅ New search: ${ids.map((x) => catalogue.nameOf(cat, x)).join(', ')}` +
+      (ids.length > cap ? `\n⚠️ Your machines scan ${cap} items per cycle in total (shared by all searches), so only the first ones are checked. More machines = more items: \`/machine buy\`.` : '') +
+      (missing.length ? `\n❓ Not recognised: ${missing.join(', ')}` : ''));
   }
   if (id === ID.setModal) {
     const v = { minShowScore: num(i.fields.getTextInputValue('minShowScore'), 0, 100), fee: num(i.fields.getTextInputValue('fee'), 0, 100),
@@ -136,14 +152,6 @@ async function onOther(client, i, s) {
     await i.deferUpdate().catch(() => i.reply({ flags: EPH, content: 'Saved.' }));
     s.nextAt = Date.now(); return ui.refresh(client, s, true);
   }
-}
-
-/** Changing what is scanned removes the old deal messages (they no longer belong to the profile). */
-async function dropAll(client, s) {
-  const ch = await client.channels.fetch(s.channelId).catch(() => null);
-  if (ch) for (const d of Object.values(s.deals)) await ch.messages.delete(d.messageId).catch(() => {});
-  s.sig = '';
-  return {};
 }
 
 async function handle(client, i) {
