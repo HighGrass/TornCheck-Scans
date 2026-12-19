@@ -9,7 +9,7 @@ const fresh = (discordId) => ({
   _id: discordId, tornId: null, tornName: null, keyEnc: null,
   scope: { kind: 'none' },                       // none | items {ids} | category {type}
   buy: clone(DEFAULT_BUY),
-  settings: { ...clone(DEFAULT_SETTINGS), minShowScore: 50 }, // sensible threshold for a personal feed
+  settings: clone(DEFAULT_SETTINGS),             // same as the main bot's /score
   mute: false, createdAt: new Date(),
 });
 

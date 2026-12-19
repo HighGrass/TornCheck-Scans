@@ -1,25 +1,26 @@
-// Valores por omissão, iguais aos do userscript (SCORE_DEFS).
-// i = valor ideal, w = peso (0 = critério ignorado)
+// Default score settings = the main bot's CURRENT /score configuration (score-config.json of TORN-CHECK).
+// New scan profiles start from these values; each user can then change their own in the panel.
+// i = ideal value, w = weight (0 = criterion ignored)
 const DEFAULT_BUY = {
-  stab:  { i: 100,     w: 8 }, // estabilidade % que dá pontos máximos
-  roi:   { i: 20,      w: 8 }, // % lucro sobre o preço
-  prof:  { i: 500000,  w: 6 }, // $ lucro total sobre a média
-  qty:   { i: 20,      w: 4 }, // unidades no lote
-  inv:   { i: 5000000, w: 0 }, // $ investimento ideal (mais perto = melhor)
-  net:   { i: 400000,  w: 0 }, // $ lucro líquido após taxa
-  gap:   { i: 20,      w: 3 }, // % de subida até à próxima oferta (maior = melhor)
-  wall:  { i: 30,      w: 4 }, // % máx. de stock empilhado perto do preço
-  trend: { i: 0,       w: 3 }, // usa trendUp / trendDown em settings
-  fresh: { i: 30,      w: 3 }, // idade máx. em minutos
-  src:   { i: 60,      w: 2 }, // pontuação de uma oferta Bazaar (Market = 100)
+  stab:  { i: 100,     w: 2 },  // stability % that gives full points
+  roi:   { i: 15,      w: 10 }, // % profit over the price
+  prof:  { i: 500000,  w: 8 },  // $ total profit over the average
+  qty:   { i: 50,      w: 7 },  // units in the lot
+  inv:   { i: 5000000, w: 0 },  // $ ideal investment (closer = better)
+  net:   { i: 1000000, w: 8 },  // $ net profit after fee
+  gap:   { i: 20,      w: 5 },  // % rise to the next offer (higher = better)
+  wall:  { i: 30,      w: 6 },  // max % of stock stacked near the price
+  trend: { i: 10,      w: 4 },  // uses trendUp / trendDown in settings
+  fresh: { i: 30,      w: 3 },  // max age in minutes
+  src:   { i: 100,     w: 0 },  // score of a Bazaar offer (Market = 100)
 };
 
 const DEFAULT_SETTINGS = {
-  fee: 5,            // % taxa de revenda
-  trendUp: 5,        // % semanal que dá 100
-  trendDown: 5,      // % semanal negativo que dá 0
-  topN: 10,          // nº de propostas no canal
-  minShowScore: 0,   // score mínimo para aparecer
+  fee: 0,            // % resale fee
+  trendUp: 5,        // weekly % that gives 100
+  trendDown: 2,      // negative weekly % that gives 0
+  topN: 15,          // number of proposals in the channel
+  minShowScore: 30,  // minimum score to show
 };
 
 module.exports = { DEFAULT_BUY, DEFAULT_SETTINGS };

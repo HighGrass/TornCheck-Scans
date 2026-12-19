@@ -15,6 +15,7 @@ const torn = require('./torn');
 const plan = require('./plan');
 const { own } = require('./db');
 const ui = require('./ui');
+const { moreRow } = require('./dealButtons');
 
 const KEY_DEAD_TEXT = '🔑 Torn rejected your API key, so I stopped scanning. Press **API key** in the panel to enter a new one.';
 const UNKNOWN_CHANNEL = 10003, UNKNOWN_MESSAGE = 10008;
@@ -60,7 +61,7 @@ function pack(o, ex) {
 // ---- Discord messages (deals.js model) ----
 const checkedAt = (r) => (r.o.source === 'Bazaar' && r.it.bazAt) || r.it.at || Date.now();
 const message = (s, r, text, mute) => ({
-  ...headline(mute ? null : s.discordId, r), embeds: [embedFor(r, text, checkedAt(r))], components: [],
+  ...headline(mute ? null : s.discordId, r), embeds: [embedFor(r, text, checkedAt(r))], components: [moreRow(r.it.id)],
 });
 
 async function removeDeal(channel, s, key) {
@@ -82,7 +83,7 @@ async function syncItem(channel, s, id, r, mute) {
   const key = String(id), deal = s.deals[key];
   if (deal && !r) return removeDeal(channel, s, key);
   if (deal) {
-    deal.score = r.score;
+    deal.score = r.score; deal.r = r;          // latest offer, used by the See more / View chart buttons
     const text = proposalBlock(r);
     if (text !== deal.text || checkedAt(r) !== deal.checkedAt || r.o.source !== deal.source) {
       try {
@@ -95,7 +96,7 @@ async function syncItem(channel, s, id, r, mute) {
   } else if (r && await makeRoom(channel, s, r.score)) {
     const text = proposalBlock(r);
     const msg = await channel.send(message(s, r, text, mute)); // new deal = the only message that pings
-    s.deals[key] = { itemId: id, source: r.o.source, score: r.score, messageId: msg.id, text, checkedAt: checkedAt(r) };
+    s.deals[key] = { itemId: id, source: r.o.source, score: r.score, messageId: msg.id, text, checkedAt: checkedAt(r), r };
   }
 }
 

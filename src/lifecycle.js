@@ -1,5 +1,5 @@
 // Creating the private channel + session, and cleaning up what a crash left behind.
-const { ChannelType, PermissionFlagsBits: P } = require('discord.js');
+const { ChannelType, OverwriteType, PermissionFlagsBits: P } = require('discord.js');
 const sessions = require('./sessions');
 const profiles = require('./profiles');
 const plan = require('./plan');
@@ -9,6 +9,7 @@ const { own } = require('./db');
 
 const TOPIC = 'torn-scan:'; // marks channels created by this bot (only these are ever deleted)
 const LOCKED = '🔒 Personal scans are only for **Prime** members.';
+const CHECK_FAILED = '⚠️ I couldn\'t check your linked Torn account right now. Try again in a minute; if it keeps happening, tell a moderator.';
 const NOT_LINKED = '🔗 Link your Torn account first with `/link` in the main bot, then try again.';
 
 async function createChannel(client, user, tornName) {
@@ -16,11 +17,11 @@ async function createChannel(client, user, tornName) {
   const me = client.user.id, staff = (process.env.STAFF_ROLE_ID || '').trim();
   const name = ('scan-' + user.username.toLowerCase().replace(/[^a-z0-9]+/g, '-')).replace(/-+$/, '').slice(0, 90) || 'scan';
   const overwrites = [
-    { id: guild.id, deny: [P.ViewChannel] },
-    { id: user.id, allow: [P.ViewChannel, P.ReadMessageHistory], deny: [P.SendMessages] }, // buttons only: keeps the channel clean
-    { id: me, allow: [P.ViewChannel, P.SendMessages, P.EmbedLinks, P.ManageMessages, P.ReadMessageHistory, P.ManageChannels] },
+    { id: guild.id, type: OverwriteType.Role, deny: [P.ViewChannel] },
+    { id: user.id, type: OverwriteType.Member, allow: [P.ViewChannel, P.ReadMessageHistory], deny: [P.SendMessages] }, // buttons only: keeps the channel clean
+    { id: me, type: OverwriteType.Member, allow: [P.ViewChannel, P.SendMessages, P.EmbedLinks, P.ManageMessages, P.ReadMessageHistory, P.ManageChannels] },
   ];
-  if (staff) overwrites.push({ id: staff, allow: [P.ViewChannel, P.ReadMessageHistory] });
+  if (staff) overwrites.push({ id: staff, type: OverwriteType.Role, allow: [P.ViewChannel, P.ReadMessageHistory] });
   return guild.channels.create({
     name, type: ChannelType.GuildText, parent: process.env.CATEGORY_ID, topic: TOPIC + user.id,
     permissionOverwrites: overwrites, reason: `Personal scan for ${tornName || user.username}`,
@@ -39,7 +40,9 @@ async function open(client, i) {
   const prime = await plan.isPrime(uid, i.guild);
   if (prime === null) return i.editReply('⚠️ I couldn\'t check your plan right now. Try again in a minute.');
   if (!prime) return i.editReply(LOCKED);
-  const tornId = await plan.linkedTornId(uid).catch(() => null);
+  let tornId;
+  try { tornId = await plan.linkedTornId(uid); }
+  catch (e) { console.error('[open] could not read linked Torn ID:', e.message); return i.editReply(CHECK_FAILED); }
   if (!tornId) return i.editReply(NOT_LINKED);
   if (sessions.count() >= L.MAX_SESSIONS) return i.editReply('⏳ All scan slots are in use right now. Try again in a few minutes.');
 
@@ -76,4 +79,4 @@ async function cleanupOrphans(client) {
   console.log(`[cleanup] ${n} channel(s), ${d1.deletedCount} session doc(s), ${d2.deletedCount} result doc(s) removed`);
 }
 
-module.exports = { open, stopFor, cleanupOrphans, LOCKED, NOT_LINKED };
+module.exports = { open, stopFor, cleanupOrphans, LOCKED, NOT_LINKED, CHECK_FAILED };

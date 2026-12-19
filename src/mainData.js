@@ -69,4 +69,9 @@ function withLiveMarket(it, live) {
   });
 }
 
-module.exports = { getItem, withLiveMarket };
+/** Price/stock history for the chart (same query as the main bot's getItemHistory). */
+const history = (id, since) => main.snapshots.find({ itemId: Number(id), collectedAt: { $gte: since } },
+  { projection: { _id: 0, itemName: 1, collectedAt: 1, lowestPrice: 1, medianPrice: 1, averagePrice: 1, totalQuantity: 1 } })
+  .sort({ collectedAt: 1 }).toArray();
+
+module.exports = { getItem, withLiveMarket, history };

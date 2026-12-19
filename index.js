@@ -6,7 +6,7 @@ const scan = require('./src/scan');
 const lifecycle = require('./src/lifecycle');
 const { handle } = require('./src/interactions');
 
-for (const k of ['DISCORD_TOKEN', 'GUILD_ID', 'CATEGORY_ID', 'MONGODB_URI', 'MAIN_MONGODB_URI', 'ENCRYPTION_KEY']) {
+for (const k of ['DISCORD_TOKEN', 'GUILD_ID', 'CATEGORY_ID', 'MONGODB_URI', 'ENCRYPTION_KEY']) {
   if (!(process.env[k] || '').trim()) { console.error(`Missing ${k} in .env`); process.exit(1); }
 }
 crypto.check(); // fails fast on a bad ENCRYPTION_KEY

@@ -8,6 +8,7 @@ const lifecycle = require('./lifecycle');
 const plan = require('./plan');
 const torn = require('./torn');
 const L = require('./limits');
+const dealButtons = require('./dealButtons');
 
 const EPH = MessageFlags.Ephemeral;
 const KEY_RE = /^[A-Za-z0-9]{16}$/;
@@ -48,7 +49,9 @@ async function saveKey(client, i) {
   await i.deferReply({ flags: EPH });
   const key = i.fields.getTextInputValue('key').trim();
   if (!KEY_RE.test(key)) return i.editReply('That does not look like a Torn API key (16 letters/numbers).');
-  const linked = await plan.linkedTornId(i.user.id).catch(() => null);
+  let linked;
+  try { linked = await plan.linkedTornId(i.user.id); }
+  catch (e) { console.error('[saveKey] could not read linked Torn ID:', e.message); return i.editReply(lifecycle.CHECK_FAILED); }
   if (!linked) return i.editReply(lifecycle.NOT_LINKED);
   let who;
   try { who = await torn.whoami(key); }
@@ -153,6 +156,8 @@ async function handle(client, i) {
     const s = owned(i);
     if (!s) return;                                   // not one of our channels
     if (s === 'other') return await i.reply({ flags: EPH, content: 'This is someone else\'s scan channel.' });
+    if (i.isButton() && i.customId.startsWith(dealButtons.MORE_ID)) return await dealButtons.onMore(i, s);
+    if (i.isButton() && i.customId.startsWith(dealButtons.CHART_ID)) return await dealButtons.onChart(i, s);
     if (i.isButton() && i.customId.startsWith('scan:') && ![ID.stopYes].includes(i.customId)) return await onPanel(client, i, s);
     if (i.customId && i.customId.startsWith('scan:')) return await onOther(client, i, s);
   } catch (e) {
