@@ -1,0 +1,19 @@
+{
+  "name": "torn-scan-bot",
+  "version": "1.0.0",
+  "description": "Prime-only personal scan channels for Torn item-market deals",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "register": "node deploy-commands.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "all": "^0.0.0",
+    "discord.js": "^14.19.3",
+    "dotenv": "^16.6.1",
+    "mongodb": "^6.22.0"
+  }
+}
